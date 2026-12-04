@@ -22,6 +22,7 @@ import {
   ScheduleType,
   groupSpacesBySchedule,
 } from '../types/agreement';
+import { DeliveryOutcome, deliverGeneratedFile } from './fileDelivery';
 
 const FONT_NAME = 'Microsoft JhengHei';
 
@@ -113,7 +114,7 @@ export function buildExportFileName(data: AgreementData, ext: 'docx' | 'pdf'): s
   return suffix ? `${DOCUMENT_TITLE}_${suffix}.${ext}` : `${DOCUMENT_TITLE}.${ext}`;
 }
 
-export async function exportToWord(data: AgreementData): Promise<void> {
+export async function exportToWord(data: AgreementData): Promise<DeliveryOutcome> {
   const { basicInfo, floors, machines, customMachine, additionalNotes } = data;
   const grouped = groupSpacesBySchedule(floors);
   const allRows = floors.flatMap((floor) =>
@@ -510,12 +511,13 @@ export async function exportToWord(data: AgreementData): Promise<void> {
   });
 
   const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = buildExportFileName(data, 'docx');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  const fileName = buildExportFileName(data, 'docx');
+
+  return deliverGeneratedFile({
+    blob,
+    fileName,
+    mimeType:
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    formatLabel: 'Word',
+  });
 }

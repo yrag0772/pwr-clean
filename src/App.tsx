@@ -10,6 +10,7 @@ import {
   AlertCircle,
   Loader2,
   X,
+  Share2,
 } from 'lucide-react';
 import {
   AgreementData,
@@ -29,6 +30,13 @@ import { ExportStep } from './components/ExportStep';
 import { DocumentSheet } from './components/DocumentSheet';
 import { exportToWord } from './utils/exportWord';
 import { exportElementToPdf } from './utils/exportPdf';
+import {
+  DeliveryOutcome,
+  GeneratedFile,
+  canUseNativeFileShare,
+  shareGeneratedFile,
+  triggerDirectDownload,
+} from './utils/fileDelivery';
 
 type StepId = 'layout' | 'schedule' | 'equipment' | 'export';
 
@@ -98,6 +106,7 @@ export default function App() {
   const [isExportingWord, setIsExportingWord] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [readyMobileFile, setReadyMobileFile] = useState<GeneratedFile | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
   );
@@ -391,12 +400,22 @@ export default function App() {
     setToast({ type: 'success', message: '已清空表單，可開始新的現場評估' });
   };
 
+  const handleDeliveryOutcome = (outcome: DeliveryOutcome, label: string) => {
+    if (outcome.status === 'downloaded') {
+      setToast({ type: 'success', message: `${label} 檔案已開始下載` });
+    } else if (outcome.status === 'shared') {
+      setToast({ type: 'success', message: `已完成 ${label} 檔案分享／儲存` });
+    } else if (outcome.status === 'needs_mobile_action') {
+      setReadyMobileFile(outcome.file);
+    }
+  };
+
   // Export handlers
   const handleExportWord = async () => {
     setIsExportingWord(true);
     try {
-      await exportToWord(data);
-      setToast({ type: 'success', message: 'Word 檔案 (.docx) 已開始下載' });
+      const outcome = await exportToWord(data);
+      handleDeliveryOutcome(outcome, 'Word (.docx)');
     } catch {
       setToast({ type: 'error', message: 'Word 匯出失敗，請稍後再試' });
     } finally {
@@ -408,8 +427,8 @@ export default function App() {
     if (!pdfCaptureRef.current) return;
     setIsExportingPdf(true);
     try {
-      await exportElementToPdf(pdfCaptureRef.current, data);
-      setToast({ type: 'success', message: 'PDF 檔案 (.pdf) 已開始下載' });
+      const outcome = await exportElementToPdf(pdfCaptureRef.current, data);
+      handleDeliveryOutcome(outcome, 'PDF (.pdf)');
     } catch {
       setToast({
         type: 'error',
@@ -418,6 +437,36 @@ export default function App() {
     } finally {
       setIsExportingPdf(false);
     }
+  };
+
+  const handleMobileShareReadyFile = async () => {
+    if (!readyMobileFile) return;
+    const result = await shareGeneratedFile(readyMobileFile);
+    if (result === 'shared') {
+      setReadyMobileFile(null);
+      setToast({
+        type: 'success',
+        message: `已完成 ${readyMobileFile.formatLabel} 檔案分享／儲存`,
+      });
+    } else if (result === 'unsupported') {
+      // Fallback to forced attachment download if browser blocks Web Share
+      triggerDirectDownload(readyMobileFile, true);
+      setReadyMobileFile(null);
+      setToast({
+        type: 'success',
+        message: `${readyMobileFile.formatLabel} 檔案已觸發下載`,
+      });
+    }
+  };
+
+  const handleMobileDownloadReadyFile = () => {
+    if (!readyMobileFile) return;
+    triggerDirectDownload(readyMobileFile, true);
+    setReadyMobileFile(null);
+    setToast({
+      type: 'success',
+      message: `${readyMobileFile.formatLabel} 檔案已開始下載`,
+    });
   };
 
   const totalSpaces = data.floors.reduce((sum, f) => sum + f.spaces.length, 0);
@@ -663,6 +712,70 @@ export default function App() {
             <AlertCircle className="w-4 h-4 text-[#FCA5A5] shrink-0" />
           )}
           <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* Mobile Ready File Bottom Sheet (Fresh tap gesture for iOS Safari Share/Save & Forced Download) */}
+      {readyMobileFile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-file-ready-title"
+          className="no-print fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-[#E5E7EB] p-5 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2
+                  id="mobile-file-ready-title"
+                  className="text-base font-semibold text-[#181C1B]"
+                >
+                  {readyMobileFile.formatLabel} 檔案已準備完成
+                </h2>
+                <p className="text-xs text-[#5C6562] mt-1 truncate">
+                  {readyMobileFile.fileName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReadyMobileFile(null)}
+                aria-label="關閉"
+                className="w-9 h-9 -mt-1 -mr-1 rounded-lg text-[#6B7470] hover:bg-[#F3F5F4] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {canUseNativeFileShare(readyMobileFile) && (
+                <button
+                  type="button"
+                  onClick={handleMobileShareReadyFile}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-[#1B4D3E] text-white text-sm font-semibold hover:bg-[#143B2F] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>儲存到手機 / 分享至 LINE</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleMobileDownloadReadyFile}
+                className={`w-full min-h-[48px] px-4 rounded-xl text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
+                  canUseNativeFileShare(readyMobileFile)
+                    ? 'border border-[#DCE0DE] bg-white text-[#181C1B] hover:bg-[#F6F7F6]'
+                    : 'bg-[#1B4D3E] text-white hover:bg-[#143B2F]'
+                }`}
+              >
+                <FileDown className="w-4 h-4" />
+                <span>直接下載檔案</span>
+              </button>
+            </div>
+
+            <p className="text-[11px] text-[#7D8783] leading-relaxed">
+              提示：點選「儲存到手機 / 分享至 LINE」後可選擇「儲存到檔案」或直接傳給客戶。若使用 LINE 內建瀏覽器開啟而無法存檔，請點右下角改用 Safari / Chrome 開啟。
+            </p>
+          </div>
         </div>
       )}
 

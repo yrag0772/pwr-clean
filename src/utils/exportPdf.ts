@@ -2,11 +2,12 @@ import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import { AgreementData } from '../types/agreement';
 import { buildExportFileName } from './exportWord';
+import { DeliveryOutcome, deliverGeneratedFile } from './fileDelivery';
 
 export async function exportElementToPdf(
   element: HTMLElement,
   data: AgreementData
-): Promise<void> {
+): Promise<DeliveryOutcome> {
   // Ensure web fonts (Noto Sans TC) are ready before rendering to canvas
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
@@ -88,5 +89,13 @@ export async function exportElementToPdf(
     pageIndex += 1;
   }
 
-  pdf.save(buildExportFileName(data, 'pdf'));
+  const pdfBlob = pdf.output('blob');
+  const fileName = buildExportFileName(data, 'pdf');
+
+  return deliverGeneratedFile({
+    blob: pdfBlob,
+    fileName,
+    mimeType: 'application/pdf',
+    formatLabel: 'PDF',
+  });
 }

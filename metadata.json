@@ -2,5 +2,7 @@
   "name": "大坪數服務區域約定表",
   "description": "專為家事管理員與督導設計的行動端清潔評估工具，快速點選樓層格局、區域安排與機器輔助，即時產出 Word 與 PDF 約定表。",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
